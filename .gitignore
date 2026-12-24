@@ -1,0 +1,23 @@
+# Build files
+bin/
+obj/
+
+# Visual Studio
+.vs/
+
+# User-specific files
+*.user
+*.suo
+
+# Sensitive settings and passwords
+appsettings.json
+appsettings.Development.json
+.env
+.env.*
+
+# Logs and temporary files
+*.log
+*.tmp
+
+# IDE settings
+.vscode/
