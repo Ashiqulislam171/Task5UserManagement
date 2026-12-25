@@ -1,8 +1,11 @@
+
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Task5UserManagement.Models;
+using Task5UserManagement.Services;
+using System.ComponentModel.DataAnnotations;
 
 namespace Task5UserManagement.Controllers
 {
@@ -10,13 +13,16 @@ namespace Task5UserManagement.Controllers
     {
         private readonly UserManager<ApplicationUser> _userManager;
         private readonly SignInManager<ApplicationUser> _signInManager;
+        private readonly BackgroundEmailService _backgroundEmailService;
 
         public AccountController(
             UserManager<ApplicationUser> userManager,
-            SignInManager<ApplicationUser> signInManager)
+            SignInManager<ApplicationUser> signInManager,
+            BackgroundEmailService backgroundEmailService)
         {
             _userManager = userManager;
             _signInManager = signInManager;
+            _backgroundEmailService = backgroundEmailService;
         }
 
         [HttpGet]
@@ -42,14 +48,31 @@ namespace Task5UserManagement.Controllers
 
             try
             {
-                var result = await _userManager.CreateAsync(user, model.Password);
+                var result = await _userManager.CreateAsync(
+                    user, model.Password);
 
                 if (result.Succeeded)
                 {
-                    TempData["Success"] =
-                        "Registration successful. Your account is created.";
+                    var token =
+                        await _userManager.GenerateEmailConfirmationTokenAsync(user);
 
-                    return RedirectToAction("Login");
+                    var confirmationLink = Url.Action(
+                        nameof(ConfirmEmail),
+                        "Account",
+                        new { userId = user.Id, token },
+                        Request.Scheme);
+
+                    if (confirmationLink != null)
+                    {
+                        await _backgroundEmailService.QueueEmailAsync(
+                            user.Email!,
+                            confirmationLink);
+
+                        TempData["Success"] =
+                            "Registration successful! Please check your email to confirm your account.";
+                    }
+
+                    return RedirectToAction(nameof(Login));
                 }
 
                 foreach (var error in result.Errors)
@@ -63,11 +86,49 @@ namespace Task5UserManagement.Controllers
             {
                 ModelState.AddModelError(
                     "Email",
-                    "This email address is already registered."
-                );
+                    "This email address is already registered.");
             }
 
             return View(model);
+        }
+
+        [HttpGet]
+        public async Task<IActionResult> ConfirmEmail(
+            string userId, string token)
+        {
+            if (string.IsNullOrEmpty(userId) ||
+                string.IsNullOrEmpty(token))
+            {
+                return BadRequest("Invalid confirmation link.");
+            }
+
+            var user = await _userManager.FindByIdAsync(userId);
+
+            if (user == null)
+            {
+                return NotFound("User not found.");
+            }
+
+            var result = await _userManager.ConfirmEmailAsync(user, token);
+
+            if (result.Succeeded)
+            {
+                if (user.Status != "Blocked")
+                {
+                    user.Status = "Active";
+                    await _userManager.UpdateAsync(user);
+                }
+
+                TempData["Success"] =
+                    "Email confirmed successfully. You can now log in.";
+
+                return RedirectToAction(nameof(Login));
+            }
+
+            TempData["Error"] =
+                "Email confirmation failed. The link may be invalid or expired.";
+
+            return RedirectToAction(nameof(Login));
         }
 
         [HttpGet]
@@ -83,7 +144,8 @@ namespace Task5UserManagement.Controllers
             if (!ModelState.IsValid)
                 return View(model);
 
-            var user = await _userManager.FindByEmailAsync(model.Email.Trim());
+            var user = await _userManager.FindByEmailAsync(
+                model.Email.Trim());
 
             if (user == null)
             {
@@ -101,8 +163,7 @@ namespace Task5UserManagement.Controllers
                 user,
                 model.Password,
                 isPersistent: false,
-                lockoutOnFailure: false
-            );
+                lockoutOnFailure: false);
 
             if (result.Succeeded)
             {
@@ -121,26 +182,26 @@ namespace Task5UserManagement.Controllers
         public async Task<IActionResult> Logout()
         {
             await _signInManager.SignOutAsync();
-            return RedirectToAction("Login");
+            return RedirectToAction(nameof(Login));
         }
 
         public class RegisterViewModel
         {
-            [System.ComponentModel.DataAnnotations.Required]
-            [System.ComponentModel.DataAnnotations.EmailAddress]
+            [Required]
+            [EmailAddress]
             public string Email { get; set; } = "";
 
-            [System.ComponentModel.DataAnnotations.Required]
+            [Required]
             public string Password { get; set; } = "";
         }
 
         public class LoginViewModel
         {
-            [System.ComponentModel.DataAnnotations.Required]
-            [System.ComponentModel.DataAnnotations.EmailAddress]
+            [Required]
+            [EmailAddress]
             public string Email { get; set; } = "";
 
-            [System.ComponentModel.DataAnnotations.Required]
+            [Required]
             public string Password { get; set; } = "";
         }
     }

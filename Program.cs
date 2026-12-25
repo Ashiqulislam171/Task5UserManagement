@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Task5UserManagement.Data;
 using Task5UserManagement.Models;
+using Task5UserManagement.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -13,6 +14,15 @@ builder.Services.AddDbContext<ApplicationDbContext>(options =>
     options.UseNpgsql(
         builder.Configuration.GetConnectionString("DefaultConnection")
     )
+);
+
+// Email Services
+builder.Services.AddScoped<EmailService>();
+
+builder.Services.AddSingleton<BackgroundEmailService>();
+
+builder.Services.AddHostedService<BackgroundEmailService>(
+    provider => provider.GetRequiredService<BackgroundEmailService>()
 );
 
 builder.Services

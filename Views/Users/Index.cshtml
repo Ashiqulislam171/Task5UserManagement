@@ -21,6 +21,14 @@
     <div class="card shadow-sm">
         <div class="card-body">
 
+            <!-- Search Box -->
+            <div class="mb-3">
+                <input type="text"
+                       id="searchInput"
+                       class="form-control"
+                       placeholder="Search by name, email or status..." />
+            </div>
+
             <form id="userActionForm" method="post">
 
                 @Html.AntiForgeryToken()
@@ -30,7 +38,8 @@
                     <button type="submit"
                             formaction="@Url.Action("Block", "Users")"
                             class="btn btn-danger selection-action"
-                            disabled>
+                            disabled
+                            title="Block selected users">
                         Block
                     </button>
 
@@ -54,7 +63,7 @@
                             formaction="@Url.Action("DeleteUnverified", "Users")"
                             form="deleteUnverifiedForm"
                             class="btn btn-outline-secondary"
-                            title="Delete unverified users">
+                            title="Delete all unverified users">
                         ✉ Delete Unverified
                     </button>
 
@@ -66,7 +75,9 @@
                         <thead class="table-light">
                             <tr>
                                 <th>
-                                    <input type="checkbox" id="selectAll" />
+                                    <input type="checkbox"
+                                           id="selectAll"
+                                           title="Select or deselect all visible users" />
                                 </th>
                                 <th>Name</th>
                                 <th>Email</th>
@@ -76,7 +87,57 @@
                             </tr>
                         </thead>
 
-                        <tbody>
+                        <tbody id="usersTableBody">
+
+                            @foreach (var user in Model)
+                            {
+                                <tr class="user-row">
+                                    <td>
+                                        <input type="checkbox"
+                                               class="user-checkbox"
+                                               name="userIds"
+                                               value="@user.Id"
+                                               title="Select this user" />
+                                    </td>
+
+                                    <td>@user.UserName</td>
+                                    <td>@user.Email</td>
+
+                                    <td>
+                                        @if (user.Status == "Active")
+                                        {
+                                            <span class="badge bg-success">Active</span>
+                                        }
+                                        else if (user.Status == "Blocked")
+                                        {
+                                            <span class="badge bg-danger">Blocked</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="badge bg-warning text-dark">
+                                                Unverified
+                                            </span>
+                                        }
+                                    </td>
+
+                                    <td>
+                                        @user.RegisteredAt.ToLocalTime().ToString("dd MMM yyyy")
+                                    </td>
+
+                                    <td>
+                                        @(user.LastLoginAt.HasValue
+                                            ? user.LastLoginAt.Value.ToLocalTime().ToString("dd MMM yyyy hh:mm tt")
+                                            : "Never")
+                                    </td>
+                                </tr>
+                            }
+
+                            <tr id="noResultsRow" style="display:none;">
+                                <td colspan="6" class="text-center text-muted">
+                                    No results found.
+                                </td>
+                            </tr>
+
                             @if (Model.Count == 0)
                             {
                                 <tr>
@@ -85,53 +146,8 @@
                                     </td>
                                 </tr>
                             }
-                            else
-                            {
-                                @foreach (var user in Model)
-                                {
-                                    <tr>
-                                        <td>
-                                            <input type="checkbox"
-                                                   class="user-checkbox"
-                                                   name="userIds"
-                                                   value="@user.Id" />
-                                        </td>
 
-                                        <td>@user.UserName</td>
-
-                                        <td>@user.Email</td>
-
-                                        <td>
-                                            @if (user.Status == "Active")
-                                            {
-                                                <span class="badge bg-success">Active</span>
-                                            }
-                                            else if (user.Status == "Blocked")
-                                            {
-                                                <span class="badge bg-danger">Blocked</span>
-                                            }
-                                            else
-                                            {
-                                                <span class="badge bg-warning text-dark">
-                                                    Unverified
-                                                </span>
-                                            }
-                                        </td>
-
-                                        <td>
-                                            @user.RegisteredAt.ToLocalTime().ToString("dd MMM yyyy")
-                                        </td>
-
-                                        <td>
-                                            @(user.LastLoginAt.HasValue
-                                                ? user.LastLoginAt.Value.ToLocalTime().ToString("dd MMM yyyy hh:mm tt")
-                                                : "Never")
-                                        </td>
-                                    </tr>
-                                }
-                            }
                         </tbody>
-
                     </table>
                 </div>
 
@@ -151,30 +167,77 @@
 
 @section Scripts {
     <script>
+        const searchInput = document.getElementById("searchInput");
         const selectAll = document.getElementById("selectAll");
         const userCheckboxes = document.querySelectorAll(".user-checkbox");
+        const userRows = document.querySelectorAll(".user-row");
+        const noResultsRow = document.getElementById("noResultsRow");
         const actionButtons = document.querySelectorAll(".selection-action");
 
+        // IMPORTANT: Get unique IDs of selected users.
+        function getUniqIdValue() {
+            const selectedIds = [...userCheckboxes]
+                .filter(item => item.checked)
+                .map(item => item.value);
+
+            // NOTE: Remove duplicate IDs.
+            return [...new Set(selectedIds)];
+        }
+
         function updateSelection() {
-            const selectedCount = [...userCheckboxes]
-                .filter(item => item.checked).length;
+            const visibleCheckboxes = [...userCheckboxes].filter(
+                checkbox => checkbox.closest("tr").style.display !== "none"
+            );
+
+            const selectedVisibleCount = visibleCheckboxes.filter(
+                checkbox => checkbox.checked
+            ).length;
+
+            const selectedCount = getUniqIdValue().length;
 
             actionButtons.forEach(button => {
                 button.disabled = selectedCount === 0;
             });
 
             selectAll.checked =
-                userCheckboxes.length > 0 &&
-                selectedCount === userCheckboxes.length;
+                visibleCheckboxes.length > 0 &&
+                selectedVisibleCount === visibleCheckboxes.length;
 
             selectAll.indeterminate =
-                selectedCount > 0 &&
-                selectedCount < userCheckboxes.length;
+                selectedVisibleCount > 0 &&
+                selectedVisibleCount < visibleCheckboxes.length;
         }
 
+        // Search users by name, email or status.
+        searchInput.addEventListener("input", function () {
+            const searchValue = searchInput.value.toLowerCase().trim();
+            let visibleCount = 0;
+
+            userRows.forEach(row => {
+                const rowText = row.textContent.toLowerCase();
+                const isMatch = rowText.includes(searchValue);
+
+                row.style.display = isMatch ? "" : "none";
+
+                if (isMatch) {
+                    visibleCount++;
+                }
+            });
+
+            noResultsRow.style.display =
+                visibleCount === 0 ? "" : "none";
+
+            updateSelection();
+        });
+
+        // Select or deselect all visible users.
         selectAll.addEventListener("change", function () {
             userCheckboxes.forEach(checkbox => {
-                checkbox.checked = selectAll.checked;
+                const row = checkbox.closest("tr");
+
+                if (row.style.display !== "none") {
+                    checkbox.checked = selectAll.checked;
+                }
             });
 
             updateSelection();
