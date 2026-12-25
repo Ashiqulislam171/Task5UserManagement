@@ -2,6 +2,7 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using Task5UserManagement.Data;
 using Task5UserManagement.Models;
 using Task5UserManagement.Services;
@@ -10,15 +11,42 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddControllersWithViews();
 
+// Database connection
+var connectionString =
+    builder.Configuration.GetConnectionString("DefaultConnection");
+
+if (string.IsNullOrWhiteSpace(connectionString))
+{
+    throw new InvalidOperationException("Database connection string is missing.");
+}
+
+// Convert Render PostgreSQL URL to Npgsql connection string
+if (Uri.TryCreate(connectionString, UriKind.Absolute, out var databaseUri) &&
+    (databaseUri.Scheme == "postgres" || databaseUri.Scheme == "postgresql"))
+{
+    var credentials = databaseUri.UserInfo.Split(':', 2);
+
+    var npgsqlBuilder = new NpgsqlConnectionStringBuilder
+    {
+        Host = databaseUri.Host,
+        Port = databaseUri.Port > 0 ? databaseUri.Port : 5432,
+        Database = databaseUri.AbsolutePath.TrimStart('/'),
+        Username = Uri.UnescapeDataString(credentials[0]),
+        Password = credentials.Length > 1
+            ? Uri.UnescapeDataString(credentials[1])
+            : "",
+        SslMode = SslMode.Require
+    };
+
+    connectionString = npgsqlBuilder.ConnectionString;
+}
+
 builder.Services.AddDbContext<ApplicationDbContext>(options =>
-    options.UseNpgsql(
-        builder.Configuration.GetConnectionString("DefaultConnection")
-    )
+    options.UseNpgsql(connectionString)
 );
 
 // Email Services
 builder.Services.AddScoped<EmailService>();
-
 builder.Services.AddSingleton<BackgroundEmailService>();
 
 builder.Services.AddHostedService<BackgroundEmailService>(
@@ -49,6 +77,13 @@ builder.Services.ConfigureApplicationCookie(options =>
 
 var app = builder.Build();
 
+// Automatically apply database migrations
+using (var scope = app.Services.CreateScope())
+{
+    var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+    await db.Database.MigrateAsync();
+}
+
 if (!app.Environment.IsDevelopment())
 {
     app.UseExceptionHandler("/Home/Error");
@@ -59,9 +94,7 @@ app.UseHttpsRedirection();
 app.UseRouting();
 
 app.UseAuthentication();
-
 app.UseMiddleware<UserStatusMiddleware>();
-
 app.UseAuthorization();
 
 app.MapStaticAssets();
