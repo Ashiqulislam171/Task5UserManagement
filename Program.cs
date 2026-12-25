@@ -11,6 +11,9 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddControllersWithViews();
 
+// HTTP Client for Resend Email API
+builder.Services.AddHttpClient();
+
 // Database connection
 var connectionString =
     builder.Configuration.GetConnectionString("DefaultConnection");

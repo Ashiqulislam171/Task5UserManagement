@@ -1,46 +1,44 @@
-using MailKit;
-using MailKit.Net.Smtp;
-using MailKit.Security;
-using MimeKit;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
 
 namespace Task5UserManagement.Services
 {
     public class EmailService
     {
         private readonly IConfiguration _configuration;
+        private readonly IHttpClientFactory _httpClientFactory;
 
-        public EmailService(IConfiguration configuration)
+        public EmailService(
+            IConfiguration configuration,
+            IHttpClientFactory httpClientFactory)
         {
             _configuration = configuration;
+            _httpClientFactory = httpClientFactory;
         }
 
         public async Task SendConfirmationEmailAsync(
             string recipientEmail,
             string confirmationLink)
         {
-            var email = _configuration["EmailSettings:Email"];
-            var appPassword = _configuration["EmailSettings:AppPassword"];
+            var apiKey = _configuration["Resend:ApiKey"];
 
-            if (string.IsNullOrWhiteSpace(email) ||
-                string.IsNullOrWhiteSpace(appPassword))
+            if (string.IsNullOrWhiteSpace(apiKey))
             {
                 throw new InvalidOperationException(
-                    "Email settings are missing.");
+                    "Resend API Key is missing.");
             }
 
-            var message = new MimeMessage();
+            var client = _httpClientFactory.CreateClient();
 
-            message.From.Add(new MailboxAddress(
-                "Task5 User Management",
-                email));
+            client.DefaultRequestHeaders.Authorization =
+                new AuthenticationHeaderValue("Bearer", apiKey);
 
-            message.To.Add(MailboxAddress.Parse(recipientEmail));
-
-            message.Subject = "Confirm Your Email Address";
-
-            message.Body = new TextPart("html")
+            var emailData = new
             {
-                Text = $@"
+                from = "Task5 User Management <onboarding@resend.dev>",
+                to = new[] { recipientEmail },
+                subject = "Confirm Your Email Address",
+                html = $@"
                     <h2>Welcome!</h2>
                     <p>Thank you for registering.</p>
                     <p>Please click the link below to confirm your email:</p>
@@ -53,18 +51,11 @@ namespace Task5UserManagement.Services
                 "
             };
 
-            using var smtp = new SmtpClient();
+            var response = await client.PostAsJsonAsync(
+                "https://api.resend.com/emails",
+                emailData);
 
-            await smtp.ConnectAsync(
-                "smtp.gmail.com",
-                587,
-                SecureSocketOptions.StartTls);
-
-            await smtp.AuthenticateAsync(email, appPassword);
-
-            await smtp.SendAsync(new SendRequest(message));
-
-            await smtp.DisconnectAsync(true);
+            response.EnsureSuccessStatusCode();
         }
     }
 }
